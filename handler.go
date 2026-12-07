@@ -43,6 +43,7 @@ type Handler struct {
 
 	pool   *pgxpool.Pool
 	cache  *responseCache
+	shares *shareCache
 	logger *zap.Logger
 
 	customDomainRouteQuery         string
@@ -67,6 +68,8 @@ type publishedSite struct {
 	CacheETag    string
 	ResolvedVia  routeKind
 	SubAccountID string
+	// App Builder apps only: per-page link preview rules from the page head (sharepreview.go).
+	ShareRules []shareRule
 }
 
 type customDomainFunnel struct {
@@ -269,7 +272,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 	// Resolve custom-field / custom-value merge tokens per request. The cached
 	// copy keeps raw tokens, so editing a value takes effect without republishing.
 	// Token-free pages skip this entirely (no extra query, cached ETag stays stable).
-	served := site
+	served := h.withSharePreview(r.Context(), site, r.URL.EscapedPath())
 	if site.ResolvedVia != routeMicroApp && htmlHasMergeTokens(site.HTML) {
 		values := h.buildMergeValues(r.Context(), site.SubAccountID, r.URL.Query().Get("cid"))
 		resolved := replaceMergeTokens(site.HTML, values)
@@ -629,6 +632,9 @@ func (h *Handler) serveCacheClear(w http.ResponseWriter, r *http.Request) error 
 		return caddyhttp.Error(http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
 	}
 	removed := h.cache.invalidateAll()
+	if h.shares != nil {
+		h.shares.clear()
+	}
 	h.logger.Info("db_sites cache cleared",
 		zap.Int("removed_entries", removed),
 		zap.String("method", r.Method),

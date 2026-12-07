@@ -81,6 +81,7 @@ func (h *Handler) lookupMicroApp(ctx context.Context, host string) (site *publis
 		ResolvedVia:  routeMicroApp,
 		SubAccountID: row.SubAccountID,
 		CacheETag:    weakETag(row.HTML.String),
+		ShareRules:   parseShareRules(row.HTML.String),
 	}
 	if row.UpdatedAt.Valid {
 		site.UpdatedAt = row.UpdatedAt.Time
